@@ -144,8 +144,13 @@ class _MainShellState extends State<_MainShell> {
           ),
           floatingActionButton: FloatingActionButton.extended(
             onPressed: _onFabPressed,
+            elevation: 0,
+            highlightElevation: 0,
             backgroundColor: const Color(0xFF0F766E),
             foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
             icon: const Icon(Icons.add_rounded),
             label: Text(
               _fabLabel(),

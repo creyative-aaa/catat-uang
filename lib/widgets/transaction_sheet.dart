@@ -205,11 +205,20 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
                 color: Color(0xFF0F172A),
               ),
               decoration: InputDecoration(
-                prefixText: 'Rp ',
-                prefixStyle: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF64748B),
+                prefixIcon: const Padding(
+                  padding: EdgeInsets.only(left: 16, right: 6),
+                  child: Text(
+                    'Rp',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 0,
+                  minHeight: 0,
                 ),
                 hintText: '0',
                 errorText: _error,
