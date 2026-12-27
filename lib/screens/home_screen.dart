@@ -1,0 +1,751 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/finance_models.dart';
+import '../state/finance_store.dart';
+import '../utils/formatters.dart';
+import '../widgets/transaction_sheet.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({
+    super.key,
+    required this.store,
+    required this.onJumpToTab,
+  });
+
+  final FinanceStore store;
+  final ValueChanged<int> onJumpToTab;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  PeriodFilter _period = PeriodFilter.monthly;
+  DateTime _anchorDate = DateTime.now();
+  TransactionType? _typeFilter;
+
+  void _stepDate(int delta) {
+    setState(() {
+      if (_period == PeriodFilter.daily) {
+        _anchorDate = _anchorDate.add(Duration(days: delta));
+      } else if (_period == PeriodFilter.monthly) {
+        _anchorDate = DateTime(_anchorDate.year, _anchorDate.month + delta, 1);
+      }
+    });
+  }
+
+  String _periodLabel() {
+    switch (_period) {
+      case PeriodFilter.daily:
+        return IdFormatters.groupDateLabel(_anchorDate);
+      case PeriodFilter.monthly:
+        return IdFormatters.monthYear(_anchorDate);
+      case PeriodFilter.all:
+        return 'Semua Waktu';
+    }
+  }
+
+  Future<void> _confirmDelete(FinanceTransaction tx) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus transaksi?'),
+        content: Text(
+          '${tx.category.label} sebesar ${IdFormatters.rupiah(tx.amount)} akan dihapus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await widget.store.deleteTransaction(tx.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final periodItems = widget.store.filteredTransactions(
+      period: _period,
+      anchorDate: _anchorDate,
+    );
+    final visibleItems = _typeFilter == null
+        ? periodItems
+        : periodItems.where((t) => t.type == _typeFilter).toList();
+
+    final periodIncome =
+        widget.store.sumByType(periodItems, TransactionType.income);
+    final periodExpense =
+        widget.store.sumByType(periodItems, TransactionType.expense);
+    final netBalance = widget.store.totalBalance;
+
+    final grouped = <String, List<FinanceTransaction>>{};
+    for (final tx in visibleItems) {
+      final key =
+          '${tx.date.year}-${tx.date.month.toString().padLeft(2, '0')}-${tx.date.day.toString().padLeft(2, '0')}';
+      grouped.putIfAbsent(key, () => []).add(tx);
+    }
+    final groupKeys = grouped.keys.toList()..sort((a, b) => b.compareTo(a));
+
+    return CustomScrollView(
+      slivers: [
+        SliverAppBar(
+          pinned: true,
+          backgroundColor: const Color(0xFFF5F7FA),
+          surfaceTintColor: Colors.transparent,
+          title: const Text(
+            'CatatUang',
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 22,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+          actions: [
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (val) async {
+                if (val == 'sample') {
+                  await widget.store.loadSampleData();
+                } else if (val == 'clear') {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('Reset semua data?'),
+                      content: const Text(
+                        'Semua transaksi, hutang, dan tabungan akan dihapus permanen.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(false),
+                          child: const Text('Batal'),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFDC2626),
+                          ),
+                          onPressed: () => Navigator.of(ctx).pop(true),
+                          child: const Text('Hapus Semua'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true) await widget.store.clearAllData();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'sample',
+                  child: Text('Isi Data Contoh'),
+                ),
+                PopupMenuItem(
+                  value: 'clear',
+                  child: Text('Reset Semua Data'),
+                ),
+              ],
+            ),
+          ],
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Balance hero card
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0F766E), Color(0xFF115E59)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF0F766E).withValues(alpha: 0.25),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Total Saldo Bersih',
+                        style: TextStyle(
+                          color: Color(0xFFCCFBF1),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        IdFormatters.rupiah(netBalance),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _HeroMiniStat(
+                              icon: Icons.arrow_downward_rounded,
+                              iconColor: const Color(0xFF86EFAC),
+                              label: 'Pemasukan',
+                              value: IdFormatters.rupiah(periodIncome),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: _HeroMiniStat(
+                              icon: Icons.arrow_upward_rounded,
+                              iconColor: const Color(0xFFFCA5A5),
+                              label: 'Pengeluaran',
+                              value: IdFormatters.rupiah(periodExpense),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // Quick shortcuts to Debts & Savings
+                Row(
+                  children: [
+                    Expanded(
+                      child: _QuickSummaryCard(
+                        icon: Icons.savings_rounded,
+                        color: const Color(0xFFD97706),
+                        label: 'Tabungan',
+                        value: IdFormatters.compactRupiah(
+                          widget.store.totalSavings,
+                        ),
+                        onTap: () => widget.onJumpToTab(3),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickSummaryCard(
+                        icon: Icons.handshake_rounded,
+                        color: const Color(0xFFDC2626),
+                        label: 'Sisa Hutang',
+                        value: IdFormatters.compactRupiah(
+                          widget.store.totalRemainingOwe,
+                        ),
+                        onTap: () => widget.onJumpToTab(2),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _QuickSummaryCard(
+                        icon: Icons.payments_rounded,
+                        color: const Color(0xFF16A34A),
+                        label: 'Piutang',
+                        value: IdFormatters.compactRupiah(
+                          widget.store.totalRemainingOwedToMe,
+                        ),
+                        onTap: () => widget.onJumpToTab(2),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                // Period Filter
+                SegmentedButton<PeriodFilter>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: PeriodFilter.daily,
+                      label: Text('Harian'),
+                    ),
+                    ButtonSegment(
+                      value: PeriodFilter.monthly,
+                      label: Text('Bulanan'),
+                    ),
+                    ButtonSegment(
+                      value: PeriodFilter.all,
+                      label: Text('Semua'),
+                    ),
+                  ],
+                  selected: {_period},
+                  onSelectionChanged: (set) {
+                    setState(() {
+                      _period = set.first;
+                      _anchorDate = DateTime.now();
+                    });
+                  },
+                ),
+                if (_period != PeriodFilter.all) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          onPressed: () => _stepDate(-1),
+                          icon: const Icon(Icons.chevron_left_rounded),
+                        ),
+                        Text(
+                          _periodLabel(),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => _stepDate(1),
+                          icon: const Icon(Icons.chevron_right_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                // Type Filter chips
+                Row(
+                  children: [
+                    _FilterChipPill(
+                      label: 'Semua (${periodItems.length})',
+                      selected: _typeFilter == null,
+                      onTap: () => setState(() => _typeFilter = null),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChipPill(
+                      label: 'Keluar',
+                      selected: _typeFilter == TransactionType.expense,
+                      onTap: () =>
+                          setState(() => _typeFilter = TransactionType.expense),
+                    ),
+                    const SizedBox(width: 8),
+                    _FilterChipPill(
+                      label: 'Masuk',
+                      selected: _typeFilter == TransactionType.income,
+                      onTap: () =>
+                          setState(() => _typeFilter = TransactionType.income),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (visibleItems.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 68,
+                    height: 68,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F766E).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Icon(
+                      Icons.receipt_long_rounded,
+                      size: 34,
+                      color: Color(0xFF0F766E),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Belum ada transaksi',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Tekan tombol + di kanan bawah untuk mencatat pemasukan atau pengeluaran harianmu.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Color(0xFF64748B), height: 1.4),
+                  ),
+                  if (widget.store.transactions.isEmpty) ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: () => widget.store.loadSampleData(),
+                      icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                      label: const Text('Coba dengan Data Contoh'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+            sliver: SliverList.builder(
+              itemCount: groupKeys.length,
+              itemBuilder: (ctx, idx) {
+                final key = groupKeys[idx];
+                final items = grouped[key]!;
+                final groupDate = items.first.date;
+                final dayNet = items.fold<int>(
+                  0,
+                  (sum, tx) =>
+                      sum +
+                      (tx.type == TransactionType.income
+                          ? tx.amount
+                          : -tx.amount),
+                );
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              IdFormatters.groupDateLabel(groupDate),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF475569),
+                              ),
+                            ),
+                            Text(
+                              IdFormatters.rupiah(dayNet, showSign: true),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: dayNet >= 0
+                                    ? const Color(0xFF16A34A)
+                                    : const Color(0xFFDC2626),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          children: [
+                            for (int i = 0; i < items.length; i++) ...[
+                              _TransactionRow(
+                                tx: items[i],
+                                onTap: () => showTransactionSheet(
+                                  context,
+                                  store: widget.store,
+                                  existing: items[i],
+                                ),
+                                onDelete: () => _confirmDelete(items[i]),
+                              ),
+                              if (i < items.length - 1)
+                                const Divider(
+                                  height: 1,
+                                  indent: 66,
+                                  color: Color(0xFFF1F5F9),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _HeroMiniStat extends StatelessWidget {
+  const _HeroMiniStat({
+    required this.icon,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, size: 16, color: iconColor),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFFCCFBF1),
+                  ),
+                ),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuickSummaryCard extends StatelessWidget {
+  const _QuickSummaryCard({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                color: Color(0xFF64748B),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF0F172A),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FilterChipPill extends StatelessWidget {
+  const _FilterChipPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF0F172A) : Colors.white,
+          borderRadius: BorderRadius.circular(99),
+          border: Border.all(
+            color: selected ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : const Color(0xFF475569),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TransactionRow extends StatelessWidget {
+  const _TransactionRow({
+    required this.tx,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final FinanceTransaction tx;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final cat = tx.category;
+    final isIncome = tx.type == TransactionType.income;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(18),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: cat.color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(cat.icon, color: cat.color, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    cat.label,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                      color: Color(0xFF0F172A),
+                    ),
+                  ),
+                  if (tx.note.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      tx.note,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  IdFormatters.rupiah(
+                    isIncome ? tx.amount : -tx.amount,
+                    showSign: true,
+                  ),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    color: isIncome
+                        ? const Color(0xFF16A34A)
+                        : const Color(0xFFDC2626),
+                  ),
+                ),
+              ],
+            ),
+            IconButton(
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: Color(0xFF94A3B8),
+              ),
+              onPressed: onDelete,
+              tooltip: 'Hapus',
+              visualDensity: VisualDensity.compact,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
