@@ -1,14 +1,17 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/finance_models.dart';
 import '../state/finance_store.dart';
 import '../utils/formatters.dart';
+import '../utils/receipt_parser.dart';
+import 'receipt_scanner_sheet.dart';
 
 Future<void> showTransactionSheet(
   BuildContext context, {
   required FinanceStore store,
   FinanceTransaction? existing,
+  ParsedReceipt? prefillReceipt,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -18,7 +21,11 @@ Future<void> showTransactionSheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (ctx) => _TransactionSheetBody(store: store, existing: existing),
+    builder: (ctx) => _TransactionSheetBody(
+      store: store,
+      existing: existing,
+      prefillReceipt: prefillReceipt,
+    ),
   );
 }
 
@@ -26,10 +33,12 @@ class _TransactionSheetBody extends StatefulWidget {
   const _TransactionSheetBody({
     required this.store,
     this.existing,
+    this.prefillReceipt,
   });
 
   final FinanceStore store;
   final FinanceTransaction? existing;
+  final ParsedReceipt? prefillReceipt;
 
   @override
   State<_TransactionSheetBody> createState() => _TransactionSheetBodyState();
@@ -41,6 +50,7 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
   late DateTime _date;
   late final TextEditingController _amountCtrl;
   late final TextEditingController _noteCtrl;
+  String _merchant = '';
   String? _error;
 
   static const List<int> _quickAmounts = [10000, 25000, 50000, 100000, 250000];
@@ -49,14 +59,22 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
   void initState() {
     super.initState();
     final tx = widget.existing;
+    final receipt = widget.prefillReceipt;
     _type = tx?.type ?? TransactionType.expense;
-    _categoryId =
-        tx?.categoryId ?? FinanceCategories.forType(_type).first.id;
-    _date = tx?.date ?? DateTime.now();
+    _categoryId = tx?.categoryId ??
+        receipt?.suggestedCategoryId ??
+        FinanceCategories.forType(_type).first.id;
+    _date = tx?.date ?? receipt?.date ?? DateTime.now();
+    _merchant = tx?.merchant ?? receipt?.merchant ?? '';
+
+    final initialAmount = tx?.amount ?? receipt?.amount ?? 0;
     _amountCtrl = TextEditingController(
-      text: tx != null ? IdFormatters.digitsWithDots(tx.amount) : '',
+      text: initialAmount > 0 ? IdFormatters.digitsWithDots(initialAmount) : '',
     );
-    _noteCtrl = TextEditingController(text: tx?.note ?? '');
+    _noteCtrl = TextEditingController(
+      text: tx?.note ??
+          (receipt?.merchant != null ? '${receipt!.merchant} (Baca Nota)' : ''),
+    );
   }
 
   @override
@@ -86,6 +104,28 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
     if (_error != null) {
       setState(() => _error = null);
     }
+  }
+
+  Future<void> _openReceiptScanner() async {
+    final parsed = await showReceiptScannerSheet(context);
+    if (parsed == null || !mounted) return;
+    setState(() {
+      _type = TransactionType.expense;
+      _categoryId = parsed.suggestedCategoryId;
+      if (parsed.date != null) _date = parsed.date!;
+      if (parsed.amount != null && parsed.amount! > 0) {
+        final formatted = IdFormatters.digitsWithDots(parsed.amount!);
+        _amountCtrl.value = TextEditingValue(
+          text: formatted,
+          selection: TextSelection.collapsed(offset: formatted.length),
+        );
+      }
+      if (parsed.merchant != null && parsed.merchant!.isNotEmpty) {
+        _merchant = parsed.merchant!;
+        _noteCtrl.text = '${parsed.merchant!} (Baca Nota)';
+      }
+      _error = null;
+    });
   }
 
   Future<void> _pickDate() async {
@@ -123,6 +163,7 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
           categoryId: _categoryId,
           date: _date,
           note: _noteCtrl.text.trim(),
+          merchant: _merchant,
         ),
       );
     } else {
@@ -132,6 +173,7 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
         categoryId: _categoryId,
         date: _date,
         note: _noteCtrl.text.trim(),
+        merchant: _merchant,
       );
     }
 
@@ -160,16 +202,30 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              widget.existing == null
-                  ? 'Catat Transaksi Harian'
-                  : 'Ubah Transaksi',
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF0F172A),
-              ),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  widget.existing == null
+                      ? 'Catat Transaksi Harian'
+                      : 'Ubah Transaksi',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF0F172A),
+                  ),
+                ),
+                if (widget.existing == null)
+                  FilledButton.tonalIcon(
+                    onPressed: _openReceiptScanner,
+                    icon: const Icon(Icons.document_scanner_rounded, size: 16),
+                    label: const Text(
+                      'Baca Nota',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+              ],
             ),
             const SizedBox(height: 14),
             Row(
@@ -197,7 +253,9 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
             TextField(
               controller: _amountCtrl,
               keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+              ],
               onChanged: _onAmountChanged,
               style: const TextStyle(
                 fontSize: 24,
@@ -305,32 +363,26 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
               }).toList(),
             ),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickDate,
-                    icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                    label: Text(IdFormatters.shortDate(_date)),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      side: const BorderSide(color: Color(0xFFE2E8F0)),
-                      foregroundColor: const Color(0xFF0F172A),
-                    ),
-                  ),
+            OutlinedButton.icon(
+              onPressed: _pickDate,
+              icon: const Icon(Icons.calendar_today_rounded, size: 16),
+              label: Text(IdFormatters.shortDate(_date)),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
                 ),
-              ],
+                side: const BorderSide(color: Color(0xFFE2E8F0)),
+                foregroundColor: const Color(0xFF0F172A),
+              ),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: _noteCtrl,
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
-                labelText: 'Catatan (opsional)',
-                hintText: 'Contoh: Nasi goreng, token listrik...',
+                labelText: 'Catatan / Nama Toko (opsional)',
+                hintText: 'Contoh: Indomaret, Nasi goreng, token listrik...',
                 filled: true,
                 fillColor: const Color(0xFFF8FAFC),
                 border: OutlineInputBorder(
@@ -356,7 +408,9 @@ class _TransactionSheetBodyState extends State<_TransactionSheetBody> {
                 ),
               ),
               child: Text(
-                widget.existing == null ? 'Simpan Transaksi' : 'Simpan Perubahan',
+                widget.existing == null
+                    ? 'Simpan Transaksi (${widget.store.familyRole})'
+                    : 'Simpan Perubahan',
                 style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,

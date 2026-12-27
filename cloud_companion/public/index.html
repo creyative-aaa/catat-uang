@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CatatUang — Buku Keuangan Keluarga Suami–Istri</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: #f5f7fa; color: #0f172a; }
+    .wrap { max-width: 520px; margin: 0 auto; padding: 18px 16px 80px; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 22px; font-weight: 800; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 20px; padding: 16px; margin-bottom: 12px; }
+    .hero { background: linear-gradient(135deg, #0f766e, #115e59); color: #fff; border: 0; }
+    .muted { color: #64748b; font-size: 12.5px; }
+    .hero .muted { color: #ccfbf1; }
+    .big { font-size: 28px; font-weight: 800; margin: 4px 0 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 14px; margin-top: 6px; }
+    button { border: 0; border-radius: 12px; padding: 10px 14px; font-weight: 700; font-size: 13.5px; cursor: pointer; }
+    .primary { background: #0f766e; color: #fff; }
+    .danger { background: #dc2626; color: #fff; }
+    .ghost { background: #e2e8f0; color: #0f172a; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: #e2e8f0; color: #334155; }
+    .pill.suami { background: #dbeafe; color: #1d4ed8; }
+    .pill.istri { background: #fce7f3; color: #be185d; }
+    .tx-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f1f5f9; gap: 10px; }
+    .tx-item:last-child { border-bottom: 0; }
+    .inc { color: #16a34a; font-weight: 800; }
+    .exp { color: #dc2626; font-weight: 800; }
+    .err { color: #dc2626; font-size: 12.5px; margin-top: 8px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>CatatUang</h1>
+        <div class="muted">Web Companion · Sync Real-Time dengan Aplikasi iOS</div>
+      </div>
+      <div id="auth-controls"></div>
+    </div>
+
+    <div id="login-card" class="card">
+      <h2 style="margin:0 0 6px;font-size:17px;">1 Buku Keuangan Suami–Istri</h2>
+      <p class="muted" style="margin:0 0 14px;line-height:1.5;">
+        Masuk dengan akun Google untuk membuat atau bergabung ke <b>Buku Keluarga</b> bersama pasangan. Semua transaksi, hutang, dan tabungan langsung tersinkronisasi otomatis dengan aplikasi iOS <b>CatatUang</b>.
+      </p>
+      <button id="btn-google" class="primary" style="width:100%;">Masuk dengan Google</button>
+      <div id="auth-err" class="err"></div>
+    </div>
+
+    <div id="app-panel" class="hidden">
+      <div class="card hero">
+        <div class="row" style="justify-content:space-between;">
+          <span class="muted" id="active-book-name">Buku Keluarga</span>
+          <span id="role-badge" class="pill">Suami</span>
+        </div>
+        <div class="big" id="balance-val">Rp 0</div>
+        <div class="row" style="justify-content:space-between;font-size:12.5px;">
+          <span id="inc-val">Masuk: Rp 0</span>
+          <span id="exp-val">Keluar: Rp 0</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+          <strong style="font-size:14.5px;">Pengaturan Buku Keluarga</strong>
+          <select id="role-select" style="width:auto;margin:0;padding:6px 10px;font-size:12.5px;">
+            <option value="Suami">Peran: Suami</option>
+            <option value="Istri">Peran: Istri</option>
+            <option value="Pribadi">Peran: Pribadi</option>
+          </select>
+        </div>
+        <div id="book-list" class="row" style="margin-bottom:10px;"></div>
+        <div id="invite-box" class="hidden" style="margin-top:8px;padding-top:10px;border-top:1px solid #f1f5f9;">
+          <div class="muted">Undang pasangan (masukkan email Google Suami/Istri):</div>
+          <div class="row" style="margin-top:6px;">
+            <input id="invite-email" type="email" placeholder="pasangan@gmail.com" style="flex:1;margin:0;" />
+            <button id="btn-invite" class="primary">Undang</button>
+          </div>
+        </div>
+        <div style="margin-top:10px;padding-top:10px;border-top:1px solid #f1f5f9;">
+          <div class="muted">Buat Buku Keuangan Baru:</div>
+          <div class="row" style="margin-top:6px;">
+            <input id="new-book-name" type="text" placeholder="Contoh: Keuangan Keluarga" style="flex:1;margin:0;" />
+            <button id="btn-create-book" class="ghost">+ Buat</button>
+          </div>
+        </div>
+        <div id="book-err" class="err"></div>
+      </div>
+
+      <div id="tx-section" class="card hidden">
+        <strong style="font-size:15px;">Catat Cepat / Tempel Nota</strong>
+        <textarea id="receipt-text" rows="2" placeholder="Opsional: tempel teks nota/struk (otomatis baca total & toko)"></textarea>
+        <div class="row" style="margin-top:8px;">
+          <select id="tx-type" style="width:auto;margin:0;">
+            <option value="expense">Pengeluaran</option>
+            <option value="income">Pemasukan</option>
+          </select>
+          <input id="tx-amount" type="number" placeholder="Nominal (Rp)" style="flex:1;margin:0;" />
+        </div>
+        <div class="row" style="margin-top:8px;">
+          <input id="tx-note" type="text" placeholder="Catatan / Nama toko" style="flex:1;margin:0;" />
+          <button id="btn-add-tx" class="primary">Simpan</button>
+        </div>
+      </div>
+
+      <div id="list-section" class="card hidden">
+        <strong style="font-size:15px;">Transaksi Bersama</strong>
+        <div id="tx-list" style="margin-top:8px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
+    import { getFirestore, collection, doc, setDoc, updateDoc, addDoc, getDoc, query, where, onSnapshot, Timestamp, arrayUnion, arrayRemove } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js';
+
+    const cfg = await fetch('/firebase-config.json').then(r => r.json());
+    const app = initializeApp(cfg);
+    const auth = getAuth(app);
+    const db = getFirestore(app, cfg.firestoreDatabaseId);
+    const provider = new GoogleAuthProvider();
+
+    let currentUser = null;
+    let userRole = 'Suami';
+    let activeBook = null;
+    let unsubTx = null;
+    let memberBooks = [];
+    let invitedBooks = [];
+
+    const fmtRp = n => (n < 0 ? '-Rp ' : 'Rp ') + Math.abs(Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+    document.getElementById('receipt-text').addEventListener('input', (e) => {
+      const txt = e.target.value;
+      const m = txt.match(/(?:total(?:\s+belanja|\s+bayar)?|grand\s*total|qris)[^\d\n]*(\d{1,3}(?:[.,]\d{3})+|\d{4,9})/i);
+      if (m) {
+        const val = parseInt(m[1].replace(/[.,]/g, ''), 10);
+        if (val >= 500) document.getElementById('tx-amount').value = val;
+      }
+      const firstLine = txt.split(/\r?\n/).map(s => s.trim()).find(s => s.length >= 3 && /[a-zA-Z]{2,}/.test(s));
+      if (firstLine && !document.getElementById('tx-note').value) {
+        document.getElementById('tx-note').value = firstLine.slice(0, 60);
+      }
+    });
+
+    function renderBooks() {
+      const box = document.getElementById('book-list');
+      box.innerHTML = '';
+      memberBooks.forEach(b => {
+        const btn = document.createElement('button');
+        btn.className = activeBook && activeBook.id === b.id ? 'primary' : 'ghost';
+        btn.textContent = b.name + (b.memberIds.length > 1 ? ` (${b.memberIds.length} org)` : '');
+        btn.onclick = () => selectBook(b);
+        box.appendChild(btn);
+      });
+      invitedBooks.forEach(b => {
+        const btn = document.createElement('button');
+        btn.className = 'primary';
+        btn.style.background = '#d97706';
+        btn.textContent = `Gabung: ${b.name}`;
+        btn.onclick = () => acceptInvite(b);
+        box.appendChild(btn);
+      });
+      if (memberBooks.length === 0 && invitedBooks.length === 0) {
+        box.innerHTML = '<span class="muted">Belum ada buku. Buat buku baru di bawah.</span>';
+      }
+    }
+
+    async function acceptInvite(book) {
+      try {
+        await updateDoc(doc(db, 'books', book.id), {
+          memberIds: arrayUnion(currentUser.uid),
+          invitedEmails: arrayRemove((currentUser.email || '').toLowerCase()),
+          updatedAt: Timestamp.now(),
+        });
+      } catch (err) {
+        document.getElementById('book-err').textContent = 'Gagal gabung buku: ' + err.message;
+      }
+    }
+
+    function selectBook(book) {
+      activeBook = book;
+      renderBooks();
+      document.getElementById('active-book-name').textContent = book.name;
+      document.getElementById('tx-section').classList.remove('hidden');
+      document.getElementById('list-section').classList.remove('hidden');
+      const isOwner = book.ownerId === currentUser.uid;
+      document.getElementById('invite-box').classList.toggle('hidden', !isOwner);
+      if (unsubTx) unsubTx();
+      unsubTx = onSnapshot(collection(db, 'books', book.id, 'transactions'), (snap) => {
+        const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        items.sort((a, b) => (b.date?.toMillis?.() || 0) - (a.date?.toMillis?.() || 0));
+        let inc = 0, exp = 0;
+        items.forEach(t => { if (t.type === 'income') inc += t.amount; else exp += t.amount; });
+        document.getElementById('balance-val').textContent = fmtRp(inc - exp);
+        document.getElementById('inc-val').textContent = 'Masuk: ' + fmtRp(inc);
+        document.getElementById('exp-val').textContent = 'Keluar: ' + fmtRp(exp);
+        const list = document.getElementById('tx-list');
+        if (!items.length) {
+          list.innerHTML = '<div class="muted">Belum ada transaksi di buku ini.</div>';
+          return;
+        }
+        list.innerHTML = items.map(t => `
+          <div class="tx-item">
+            <div>
+              <div style="font-weight:700;font-size:14px;">${t.note || t.merchant || t.categoryId}</div>
+              <div class="muted"><span class="pill ${t.addedByRole === 'Suami' ? 'suami' : t.addedByRole === 'Istri' ? 'istri' : ''}">${t.addedByRole}</span> · ${t.addedByName}</div>
+            </div>
+            <div class="${t.type === 'income' ? 'inc' : 'exp'}">${t.type === 'income' ? '+' : '-'}${fmtRp(t.amount)}</div>
+          </div>
+        `).join('');
+      });
+    }
+
+    document.getElementById('btn-google').onclick = async () => {
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (err) {
+        document.getElementById('auth-err').textContent = err.message;
+      }
+    };
+
+    document.getElementById('role-select').onchange = async (e) => {
+      userRole = e.target.value;
+      document.getElementById('role-badge').textContent = userRole;
+      if (currentUser) {
+        await setDoc(doc(db, 'users', currentUser.uid), {
+          uid: currentUser.uid,
+          displayName: currentUser.displayName || 'Pengguna',
+          familyRole: userRole,
+          activeBookId: activeBook ? activeBook.id : '',
+          updatedAt: Timestamp.now(),
+        });
+      }
+    };
+
+    document.getElementById('btn-create-book').onclick = async () => {
+      const name = document.getElementById('new-book-name').value.trim();
+      if (!name || !currentUser) return;
+      try {
+        const now = Timestamp.now();
+        await addDoc(collection(db, 'books'), {
+          name,
+          ownerId: currentUser.uid,
+          memberIds: [currentUser.uid],
+          invitedEmails: [],
+          createdAt: now,
+          updatedAt: now,
+        });
+        document.getElementById('new-book-name').value = '';
+      } catch (err) {
+        document.getElementById('book-err').textContent = err.message;
+      }
+    };
+
+    document.getElementById('btn-invite').onclick = async () => {
+      const email = document.getElementById('invite-email').value.trim().toLowerCase();
+      if (!email || !activeBook) return;
+      try {
+        await updateDoc(doc(db, 'books', activeBook.id), {
+          invitedEmails: arrayUnion(email),
+          updatedAt: Timestamp.now(),
+        });
+        document.getElementById('invite-email').value = '';
+        document.getElementById('book-err').textContent = `Undangan dikirim ke ${email}. Minta pasangan masuk dengan Google lalu klik Gabung.`;
+      } catch (err) {
+        document.getElementById('book-err').textContent = err.message;
+      }
+    };
+
+    document.getElementById('btn-add-tx').onclick = async () => {
+      const amount = parseInt(document.getElementById('tx-amount').value || '0', 10);
+      if (!activeBook || amount <= 0) return;
+      const type = document.getElementById('tx-type').value;
+      const note = document.getElementById('tx-note').value.trim();
+      const now = Timestamp.now();
+      await addDoc(collection(db, 'books', activeBook.id, 'transactions'), {
+        type,
+        amount,
+        categoryId: type === 'income' ? 'gaji' : 'belanja',
+        date: now,
+        note,
+        merchant: '',
+        addedByUid: currentUser.uid,
+        addedByName: currentUser.displayName || 'Pengguna',
+        addedByRole: userRole,
+        createdAt: now,
+        updatedAt: now,
+      });
+      document.getElementById('tx-amount').value = '';
+      document.getElementById('tx-note').value = '';
+      document.getElementById('receipt-text').value = '';
+    };
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      const controls = document.getElementById('auth-controls');
+      if (!user) {
+        controls.innerHTML = '';
+        document.getElementById('login-card').classList.remove('hidden');
+        document.getElementById('app-panel').classList.add('hidden');
+        return;
+      }
+      document.getElementById('login-card').classList.add('hidden');
+      document.getElementById('app-panel').classList.remove('hidden');
+      controls.innerHTML = `<button id="btn-logout" class="ghost">Keluar</button>`;
+      document.getElementById('btn-logout').onclick = () => signOut(auth);
+
+      const userRef = doc(db, 'users', user.uid);
+      const userSnap = await getDoc(userRef);
+      if (userSnap.exists()) {
+        userRole = userSnap.data().familyRole || 'Suami';
+      } else {
+        await setDoc(userRef, {
+          uid: user.uid,
+          displayName: user.displayName || 'Pengguna',
+          familyRole: userRole,
+          activeBookId: '',
+          updatedAt: Timestamp.now(),
+        });
+      }
+      document.getElementById('role-select').value = userRole;
+      document.getElementById('role-badge').textContent = userRole;
+
+      onSnapshot(query(collection(db, 'books'), where('memberIds', 'array-contains', user.uid)), (snap) => {
+        memberBooks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        if (!activeBook && memberBooks.length > 0) selectBook(memberBooks[0]);
+        else renderBooks();
+      });
+
+      if (user.email) {
+        onSnapshot(query(collection(db, 'books'), where('invitedEmails', 'array-contains', user.email.toLowerCase())), (snap) => {
+          invitedBooks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderBooks();
+        });
+      }
+    });
+  </script>
+</body>
+</html>

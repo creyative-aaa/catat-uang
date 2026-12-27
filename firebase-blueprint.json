@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private preferences and family role for a signed-in CatatUang user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID (immutable)",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown on entries",
+          "maxLength": 80
+        },
+        "familyRole": {
+          "type": "string",
+          "description": "Role label: Suami, Istri, or Pribadi",
+          "enum": ["Suami", "Istri", "Pribadi"]
+        },
+        "activeBookId": {
+          "type": "string",
+          "description": "Currently selected shared book ID (empty string if local-only)",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "familyRole", "activeBookId", "updatedAt"]
+    },
+    "FamilyBook": {
+      "title": "Shared Family Finance Book",
+      "description": "Shared finance ledger for husband and wife (up to 5 members).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Book title (e.g. Keuangan Keluarga)",
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the spouse who created the book (immutable)",
+          "maxLength": 128
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "Unique UIDs of book members (1 to 5)",
+          "items": { "type": "string", "maxLength": 128 }
+        },
+        "invitedEmails": {
+          "type": "array",
+          "description": "Unique lowercase email addresses invited to join (0 to 5)",
+          "items": { "type": "string", "maxLength": 254 }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerId", "memberIds", "invitedEmails", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Finance Transaction",
+      "description": "Daily income or expense entry in a shared book.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["expense", "income"] },
+        "amount": { "type": "integer", "minimum": 1, "maximum": 1000000000000 },
+        "categoryId": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "format": "date-time" },
+        "note": { "type": "string", "maxLength": 240 },
+        "merchant": { "type": "string", "maxLength": 100 },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "addedByName": { "type": "string", "maxLength": 80 },
+        "addedByRole": { "type": "string", "enum": ["Suami", "Istri", "Pribadi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "type",
+        "amount",
+        "categoryId",
+        "date",
+        "note",
+        "merchant",
+        "addedByUid",
+        "addedByName",
+        "addedByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DebtRecord": {
+      "title": "Debt or Receivable Record",
+      "description": "Shared debt or receivable item with installment tracking.",
+      "type": "object",
+      "properties": {
+        "personName": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "enum": ["owe", "owedToMe"] },
+        "totalAmount": { "type": "integer", "minimum": 1, "maximum": 1000000000000 },
+        "paidAmount": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 240 },
+        "paymentsJson": { "type": "string", "maxLength": 10000 },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "addedByName": { "type": "string", "maxLength": 80 },
+        "addedByRole": { "type": "string", "enum": ["Suami", "Istri", "Pribadi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "personName",
+        "type",
+        "totalAmount",
+        "paidAmount",
+        "dueDate",
+        "note",
+        "paymentsJson",
+        "addedByUid",
+        "addedByName",
+        "addedByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavingsGoal": {
+      "title": "Savings Goal",
+      "description": "Shared family savings goal with deposit/withdrawal tracking.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "targetAmount": { "type": "integer", "minimum": 1, "maximum": 1000000000000 },
+        "savedAmount": { "type": "integer", "minimum": 0, "maximum": 1000000000000 },
+        "iconId": { "type": "string", "maxLength": 32 },
+        "targetDate": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 240 },
+        "entriesJson": { "type": "string", "maxLength": 10000 },
+        "addedByUid": { "type": "string", "maxLength": 128 },
+        "addedByName": { "type": "string", "maxLength": 80 },
+        "addedByRole": { "type": "string", "enum": ["Suami", "Istri", "Pribadi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "targetAmount",
+        "savedAmount",
+        "iconId",
+        "targetDate",
+        "note",
+        "entriesJson",
+        "addedByUid",
+        "addedByName",
+        "addedByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user settings and role (owner-only)."
+    },
+    "/books/{bookId}": {
+      "schema": "FamilyBook",
+      "description": "Shared family finance book metadata and membership ACL."
+    },
+    "/books/{bookId}/transactions/{txId}": {
+      "schema": "Transaction",
+      "description": "Daily income and expense transactions in a shared book."
+    },
+    "/books/{bookId}/debts/{debtId}": {
+      "schema": "DebtRecord",
+      "description": "Debts and receivables in a shared book."
+    },
+    "/books/{bookId}/savings/{goalId}": {
+      "schema": "SavingsGoal",
+      "description": "Savings goals in a shared book."
+    }
+  }
+}

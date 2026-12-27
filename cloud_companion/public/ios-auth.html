@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Masuk CatatUang — Sync Suami-Istri</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; min-height: 100vh; background: #f5f7fa; color: #0f172a; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .card { width: 100%; max-width: 390px; background: #fff; border: 1px solid #e2e8f0; border-radius: 24px; padding: 28px 24px; text-align: center; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08); }
+    .badge { display: inline-flex; width: 56px; height: 56px; border-radius: 18px; background: #0f766e; color: #fff; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; margin-bottom: 14px; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    p { font-size: 13.5px; color: #475569; line-height: 1.5; margin: 0 0 20px; }
+    button, a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%; border: 0; border-radius: 14px; padding: 14px 16px; font-size: 15px; font-weight: 700; cursor: pointer; text-decoration: none; }
+    .primary { background: #0f766e; color: #fff; }
+    .primary:disabled { opacity: 0.6; cursor: wait; }
+    .status { margin-top: 14px; font-size: 12.5px; color: #475569; min-height: 18px; }
+    .err { color: #dc2626; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">Rp</div>
+    <h1>Masuk ke CatatUang</h1>
+    <p>Masuk dengan akun Google untuk mengaktifkan <b>1 Buku Keuangan Bersama Suami–Istri</b> secara otomatis di iPhone.</p>
+    <button id="login-btn" class="primary">Masuk dengan Google</button>
+    <a id="return-btn" class="btn primary hidden" href="#">Kembali ke Aplikasi CatatUang</a>
+    <div id="status" class="status"></div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js';
+    import { getAuth, GoogleAuthProvider, signInWithRedirect, signInWithPopup, getRedirectResult, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js';
+
+    const statusEl = document.getElementById('status');
+    const loginBtn = document.getElementById('login-btn');
+    const returnBtn = document.getElementById('return-btn');
+
+    function setStatus(msg, isError = false) {
+      statusEl.textContent = msg;
+      statusEl.className = isError ? 'status err' : 'status';
+    }
+
+    async function completeHandoff(user) {
+      try {
+        setStatus('Berhasil masuk! Mengalihkan kembali ke CatatUang...');
+        const idToken = await user.getIdToken(true);
+        const params = new URLSearchParams({
+          idToken,
+          refreshToken: user.refreshToken || '',
+          uid: user.uid || '',
+          email: user.email || '',
+          name: user.displayName || (user.email ? user.email.split('@')[0] : 'Pengguna'),
+        });
+        const deepLink = `catatuang://auth#${params.toString()}`;
+        returnBtn.href = deepLink;
+        returnBtn.classList.remove('hidden');
+        loginBtn.classList.add('hidden');
+        window.location.href = deepLink;
+      } catch (err) {
+        setStatus('Gagal mengambil sesi login: ' + (err.message || err), true);
+      }
+    }
+
+    const cfg = await fetch('/firebase-config.json').then(r => r.json());
+    const app = initializeApp(cfg);
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+
+    try {
+      const redirectRes = await getRedirectResult(auth);
+      if (redirectRes && redirectRes.user) {
+        await completeHandoff(redirectRes.user);
+      }
+    } catch (err) {
+      setStatus('Login dibatalkan atau gagal: ' + (err.message || err), true);
+    }
+
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        await completeHandoff(user);
+      }
+    });
+
+    loginBtn.addEventListener('click', async () => {
+      loginBtn.disabled = true;
+      setStatus('Membuka Google Sign-In...');
+      try {
+        const res = await signInWithPopup(auth, provider);
+        if (res.user) await completeHandoff(res.user);
+      } catch (err) {
+        if (err && (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment')) {
+          await signInWithRedirect(auth, provider);
+        } else {
+          loginBtn.disabled = false;
+          setStatus('Gagal masuk: ' + (err.message || err), true);
+        }
+      }
+    });
+  </script>
+</body>
+</html>

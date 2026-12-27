@@ -10,6 +10,76 @@ enum DebtType {
   owedToMe,
 }
 
+class FamilyRoles {
+  static const String suami = 'Suami';
+  static const String istri = 'Istri';
+  static const String pribadi = 'Pribadi';
+
+  static const List<String> all = [suami, istri, pribadi];
+
+  static Color colorFor(String role) {
+    switch (role) {
+      case suami:
+        return const Color(0xFF1D4ED8);
+      case istri:
+        return const Color(0xFFBE185D);
+      default:
+        return const Color(0xFF475569);
+    }
+  }
+}
+
+class FamilyBook {
+  const FamilyBook({
+    required this.id,
+    required this.name,
+    required this.ownerId,
+    required this.memberIds,
+    required this.invitedEmails,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  final String id;
+  final String name;
+  final String ownerId;
+  final List<String> memberIds;
+  final List<String> invitedEmails;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  bool isMember(String uid) => memberIds.contains(uid);
+  bool isOwner(String uid) => ownerId == uid;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'ownerId': ownerId,
+        'memberIds': memberIds,
+        'invitedEmails': invitedEmails,
+        'createdAt': createdAt.toIso8601String(),
+        'updatedAt': updatedAt.toIso8601String(),
+      };
+
+  factory FamilyBook.fromJson(Map<String, dynamic> json) {
+    return FamilyBook(
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String? ?? 'Buku Keluarga',
+      ownerId: json['ownerId'] as String? ?? '',
+      memberIds: (json['memberIds'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      invitedEmails: (json['invitedEmails'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
+      updatedAt:
+          DateTime.tryParse(json['updatedAt'] as String? ?? '') ?? DateTime.now(),
+    );
+  }
+}
+
 class CategoryOption {
   const CategoryOption({
     required this.id,
@@ -158,6 +228,11 @@ class FinanceTransaction {
     required this.categoryId,
     required this.date,
     this.note = '',
+    this.merchant = '',
+    this.addedByUid = '',
+    this.addedByName = 'Saya',
+    this.addedByRole = FamilyRoles.pribadi,
+    this.createdAt,
   });
 
   final String id;
@@ -166,6 +241,11 @@ class FinanceTransaction {
   final String categoryId;
   final DateTime date;
   final String note;
+  final String merchant;
+  final String addedByUid;
+  final String addedByName;
+  final String addedByRole;
+  final DateTime? createdAt;
 
   CategoryOption get category => FinanceCategories.findById(categoryId, type);
 
@@ -176,6 +256,11 @@ class FinanceTransaction {
     String? categoryId,
     DateTime? date,
     String? note,
+    String? merchant,
+    String? addedByUid,
+    String? addedByName,
+    String? addedByRole,
+    DateTime? createdAt,
   }) {
     return FinanceTransaction(
       id: id ?? this.id,
@@ -184,6 +269,11 @@ class FinanceTransaction {
       categoryId: categoryId ?? this.categoryId,
       date: date ?? this.date,
       note: note ?? this.note,
+      merchant: merchant ?? this.merchant,
+      addedByUid: addedByUid ?? this.addedByUid,
+      addedByName: addedByName ?? this.addedByName,
+      addedByRole: addedByRole ?? this.addedByRole,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 
@@ -194,6 +284,11 @@ class FinanceTransaction {
         'categoryId': categoryId,
         'date': date.toIso8601String(),
         'note': note,
+        'merchant': merchant,
+        'addedByUid': addedByUid,
+        'addedByName': addedByName,
+        'addedByRole': addedByRole,
+        'createdAt': (createdAt ?? date).toIso8601String(),
       };
 
   factory FinanceTransaction.fromJson(Map<String, dynamic> json) {
@@ -201,14 +296,21 @@ class FinanceTransaction {
     final type = typeName == 'income'
         ? TransactionType.income
         : TransactionType.expense;
+    final parsedDate =
+        DateTime.tryParse(json['date'] as String? ?? '') ?? DateTime.now();
     return FinanceTransaction(
       id: json['id'] as String? ?? '',
       type: type,
       amount: (json['amount'] as num?)?.toInt() ?? 0,
       categoryId: json['categoryId'] as String? ??
           (type == TransactionType.expense ? 'lainnya_keluar' : 'lainnya_masuk'),
-      date: DateTime.tryParse(json['date'] as String? ?? '') ?? DateTime.now(),
+      date: parsedDate,
       note: json['note'] as String? ?? '',
+      merchant: json['merchant'] as String? ?? '',
+      addedByUid: json['addedByUid'] as String? ?? '',
+      addedByName: json['addedByName'] as String? ?? 'Saya',
+      addedByRole: json['addedByRole'] as String? ?? FamilyRoles.pribadi,
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ?? parsedDate,
     );
   }
 }
@@ -254,6 +356,9 @@ class DebtRecord {
     this.dueDate,
     this.note = '',
     this.payments = const [],
+    this.addedByUid = '',
+    this.addedByName = 'Saya',
+    this.addedByRole = FamilyRoles.pribadi,
   });
 
   final String id;
@@ -265,6 +370,9 @@ class DebtRecord {
   final DateTime? dueDate;
   final String note;
   final List<DebtPayment> payments;
+  final String addedByUid;
+  final String addedByName;
+  final String addedByRole;
 
   int get remainingAmount =>
       (totalAmount - paidAmount).clamp(0, totalAmount);
@@ -293,6 +401,9 @@ class DebtRecord {
     bool clearDueDate = false,
     String? note,
     List<DebtPayment>? payments,
+    String? addedByUid,
+    String? addedByName,
+    String? addedByRole,
   }) {
     return DebtRecord(
       id: id ?? this.id,
@@ -304,6 +415,9 @@ class DebtRecord {
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       note: note ?? this.note,
       payments: payments ?? this.payments,
+      addedByUid: addedByUid ?? this.addedByUid,
+      addedByName: addedByName ?? this.addedByName,
+      addedByRole: addedByRole ?? this.addedByRole,
     );
   }
 
@@ -317,6 +431,9 @@ class DebtRecord {
         'dueDate': dueDate?.toIso8601String(),
         'note': note,
         'payments': payments.map((p) => p.toJson()).toList(),
+        'addedByUid': addedByUid,
+        'addedByName': addedByName,
+        'addedByRole': addedByRole,
       };
 
   factory DebtRecord.fromJson(Map<String, dynamic> json) {
@@ -338,6 +455,9 @@ class DebtRecord {
           .whereType<Map<String, dynamic>>()
           .map(DebtPayment.fromJson)
           .toList(),
+      addedByUid: json['addedByUid'] as String? ?? '',
+      addedByName: json['addedByName'] as String? ?? 'Saya',
+      addedByRole: json['addedByRole'] as String? ?? FamilyRoles.pribadi,
     );
   }
 }
@@ -455,6 +575,9 @@ class SavingsGoal {
     this.targetDate,
     this.note = '',
     this.entries = const [],
+    this.addedByUid = '',
+    this.addedByName = 'Saya',
+    this.addedByRole = FamilyRoles.pribadi,
   });
 
   final String id;
@@ -466,6 +589,9 @@ class SavingsGoal {
   final DateTime? targetDate;
   final String note;
   final List<SavingsEntry> entries;
+  final String addedByUid;
+  final String addedByName;
+  final String addedByRole;
 
   SavingsIconOption get iconOption => SavingsIcons.findById(iconId);
 
@@ -488,6 +614,9 @@ class SavingsGoal {
     bool clearTargetDate = false,
     String? note,
     List<SavingsEntry>? entries,
+    String? addedByUid,
+    String? addedByName,
+    String? addedByRole,
   }) {
     return SavingsGoal(
       id: id ?? this.id,
@@ -499,6 +628,9 @@ class SavingsGoal {
       targetDate: clearTargetDate ? null : (targetDate ?? this.targetDate),
       note: note ?? this.note,
       entries: entries ?? this.entries,
+      addedByUid: addedByUid ?? this.addedByUid,
+      addedByName: addedByName ?? this.addedByName,
+      addedByRole: addedByRole ?? this.addedByRole,
     );
   }
 
@@ -512,6 +644,9 @@ class SavingsGoal {
         'targetDate': targetDate?.toIso8601String(),
         'note': note,
         'entries': entries.map((e) => e.toJson()).toList(),
+        'addedByUid': addedByUid,
+        'addedByName': addedByName,
+        'addedByRole': addedByRole,
       };
 
   factory SavingsGoal.fromJson(Map<String, dynamic> json) {
@@ -532,6 +667,9 @@ class SavingsGoal {
           .whereType<Map<String, dynamic>>()
           .map(SavingsEntry.fromJson)
           .toList(),
+      addedByUid: json['addedByUid'] as String? ?? '',
+      addedByName: json['addedByName'] as String? ?? 'Saya',
+      addedByRole: json['addedByRole'] as String? ?? FamilyRoles.pribadi,
     );
   }
 }

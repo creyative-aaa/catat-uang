@@ -24,6 +24,23 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.catatuang.catatUang</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>catatuang</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>CatatUang membutuhkan kamera untuk memfoto nota/struk belanja agar nominal dan kategorinya terisi otomatis.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CatatUang membutuhkan akses galeri untuk memilih foto nota/struk belanja yang ingin dibaca.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>

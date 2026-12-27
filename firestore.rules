@@ -1,0 +1,261 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection users/{userId}: uid (string, immutable, == userId), displayName (string 1..80),
+//   familyRole ('Suami' | 'Istri' | 'Pribadi'), activeBookId (string <= 64), updatedAt (timestamp)
+// - Collection books/{bookId}: name (string 1..80), ownerId (string 1..128, immutable),
+//   memberIds (list<string> 1..5, unique, each 1..128), invitedEmails (list<string> 0..5, unique, each 1..254),
+//   createdAt (timestamp, immutable), updatedAt (timestamp)
+// - Subcollection books/{bookId}/transactions/{txId}: type ('expense'|'income'), amount (int 1..1e12),
+//   categoryId (string 1..40), date (timestamp), note (string <= 240), merchant (string <= 100),
+//   addedByUid (string 1..128, immutable), addedByName (string 1..80, immutable),
+//   addedByRole ('Suami'|'Istri'|'Pribadi', immutable), createdAt (timestamp, immutable), updatedAt (timestamp)
+// - Subcollection books/{bookId}/debts/{debtId}: personName (string 1..80), type ('owe'|'owedToMe'),
+//   totalAmount (int 1..1e12), paidAmount (int 0..totalAmount), dueDate (string <= 40),
+//   note (string <= 240), paymentsJson (string <= 10000), addedByUid (string 1..128, immutable),
+//   addedByName (string 1..80, immutable), addedByRole ('Suami'|'Istri'|'Pribadi', immutable),
+//   createdAt (timestamp, immutable), updatedAt (timestamp)
+// - Subcollection books/{bookId}/savings/{goalId}: name (string 1..80), targetAmount (int 1..1e12),
+//   savedAmount (int 0..1e12), iconId (string 1..32), targetDate (string <= 40),
+//   note (string <= 240), entriesJson (string <= 10000), addedByUid (string 1..128, immutable),
+//   addedByName (string 1..80, immutable), addedByRole ('Suami'|'Istri'|'Pribadi', immutable),
+//   createdAt (timestamp, immutable), updatedAt (timestamp)
+//
+// Access Matrix:
+// - users/{userId}: get/create/update/delete -> owner only (request.auth.uid == userId); list -> denied
+// - books/{bookId}: get/list -> owner, member, or verified invitedEmail;
+//   create -> authenticated (ownerId == uid, memberIds == [uid]);
+//   update -> owner (name, invitedEmails, memberIds keeping owner),
+//             verified invitee joining (atomically +1 own uid to memberIds and -1 own email from invitedEmails),
+//             verified invitee declining (-1 own email from invitedEmails),
+//             or non-owner member leaving (-1 own uid from memberIds);
+//   delete -> owner only
+// - books/{bookId}/{transactions|debts|savings}/{docId}:
+//   get/list/delete -> book member (uid in parent book.memberIds);
+//   create -> book member (addedByUid == uid) + strict validator;
+//   update -> book member + immutable (addedByUid, addedByName, addedByRole, createdAt) + strict validator
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidRole(role) {
+      return role is string && (role == 'Suami' || role == 'Istri' || role == 'Pribadi');
+    }
+
+    function isValidStringList5(arr, maxLen) {
+      return arr is list
+        && arr.size() <= 5
+        && (arr.size() < 1 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= maxLen))
+        && (arr.size() < 2 || (arr[1] is string && arr[1].size() >= 1 && arr[1].size() <= maxLen))
+        && (arr.size() < 3 || (arr[2] is string && arr[2].size() >= 1 && arr[2].size() <= maxLen))
+        && (arr.size() < 4 || (arr[3] is string && arr[3].size() >= 1 && arr[3].size() <= maxLen))
+        && (arr.size() < 5 || (arr[4] is string && arr[4].size() >= 1 && arr[4].size() <= maxLen));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'familyRole', 'activeBookId', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'familyRole', 'activeBookId', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidRole(data.familyRole)
+        && data.activeBookId is string && data.activeBookId.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll(['name', 'ownerId', 'memberIds', 'invitedEmails', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'ownerId', 'memberIds', 'invitedEmails', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidStringList5(data.memberIds, 128)
+        && data.memberIds.size() >= 1
+        && data.memberIds.toSet().size() == data.memberIds.size()
+        && data.ownerId in data.memberIds
+        && isValidStringList5(data.invitedEmails, 254)
+        && data.invitedEmails.toSet().size() == data.invitedEmails.size()
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isVerifiedInvitee(bookData) {
+      return isAuthenticated()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email in bookData.invitedEmails;
+    }
+
+    function canReadBook(bookData) {
+      return isAuthenticated()
+        && (bookData.ownerId == request.auth.uid
+          || request.auth.uid in bookData.memberIds
+          || isVerifiedInvitee(bookData));
+    }
+
+    function isBookMember(bookId) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/books/$(bookId))
+        && request.auth.uid in get(/databases/$(database)/documents/books/$(bookId)).data.memberIds;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'type', 'amount', 'categoryId', 'date', 'note', 'merchant',
+          'addedByUid', 'addedByName', 'addedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'type', 'amount', 'categoryId', 'date', 'note', 'merchant',
+          'addedByUid', 'addedByName', 'addedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.type is string && (data.type == 'expense' || data.type == 'income')
+        && data.amount is int && data.amount >= 1 && data.amount <= 1000000000000
+        && data.categoryId is string && data.categoryId.size() >= 1 && data.categoryId.size() <= 40
+        && data.date is timestamp
+        && data.note is string && data.note.size() <= 240
+        && data.merchant is string && data.merchant.size() <= 100
+        && data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && isValidRole(data.addedByRole)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDebt(data) {
+      return data.keys().hasAll([
+          'personName', 'type', 'totalAmount', 'paidAmount', 'dueDate', 'note',
+          'paymentsJson', 'addedByUid', 'addedByName', 'addedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'personName', 'type', 'totalAmount', 'paidAmount', 'dueDate', 'note',
+          'paymentsJson', 'addedByUid', 'addedByName', 'addedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 80
+        && data.type is string && (data.type == 'owe' || data.type == 'owedToMe')
+        && data.totalAmount is int && data.totalAmount >= 1 && data.totalAmount <= 1000000000000
+        && data.paidAmount is int && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount
+        && data.dueDate is string && data.dueDate.size() <= 40
+        && data.note is string && data.note.size() <= 240
+        && data.paymentsJson is string && data.paymentsJson.size() <= 10000
+        && data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && isValidRole(data.addedByRole)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavingsGoal(data) {
+      return data.keys().hasAll([
+          'name', 'targetAmount', 'savedAmount', 'iconId', 'targetDate', 'note',
+          'entriesJson', 'addedByUid', 'addedByName', 'addedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'targetAmount', 'savedAmount', 'iconId', 'targetDate', 'note',
+          'entriesJson', 'addedByUid', 'addedByName', 'addedByRole', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.targetAmount is int && data.targetAmount >= 1 && data.targetAmount <= 1000000000000
+        && data.savedAmount is int && data.savedAmount >= 0 && data.savedAmount <= 1000000000000
+        && data.iconId is string && data.iconId.size() >= 1 && data.iconId.size() <= 32
+        && data.targetDate is string && data.targetDate.size() <= 40
+        && data.note is string && data.note.size() <= 240
+        && data.entriesJson is string && data.entriesJson.size() <= 10000
+        && data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128
+        && data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 80
+        && isValidRole(data.addedByRole)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && areImmutableFieldsUnchanged(['uid']);
+      allow delete: if isOwner(userId);
+    }
+
+    match /books/{bookId} {
+      allow get, list: if canReadBook(resource.data);
+      allow create: if isAuthenticated()
+        && isValidBook(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid];
+      allow update: if isAuthenticated()
+        && isValidBook(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && (
+          resource.data.ownerId == request.auth.uid
+          || (
+            isVerifiedInvitee(resource.data)
+            && !(request.auth.uid in resource.data.memberIds)
+            && areImmutableFieldsUnchanged(['name'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'invitedEmails', 'updatedAt'])
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+            && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().union([request.auth.uid].toSet())
+            && request.resource.data.invitedEmails.size() == resource.data.invitedEmails.size() - 1
+            && request.resource.data.invitedEmails.toSet() == resource.data.invitedEmails.toSet().difference([request.auth.token.email].toSet())
+          )
+          || (
+            isVerifiedInvitee(resource.data)
+            && areImmutableFieldsUnchanged(['name', 'memberIds'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invitedEmails', 'updatedAt'])
+            && request.resource.data.invitedEmails.size() == resource.data.invitedEmails.size() - 1
+            && request.resource.data.invitedEmails.toSet() == resource.data.invitedEmails.toSet().difference([request.auth.token.email].toSet())
+          )
+          || (
+            request.auth.uid != resource.data.ownerId
+            && request.auth.uid in resource.data.memberIds
+            && areImmutableFieldsUnchanged(['name', 'invitedEmails'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
+            && request.resource.data.memberIds.toSet() == resource.data.memberIds.toSet().difference([request.auth.uid].toSet())
+          )
+        );
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      match /transactions/{txId} {
+        allow get, list, delete: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidTransaction(request.resource.data)
+          && request.resource.data.addedByUid == request.auth.uid;
+        allow update: if isBookMember(bookId)
+          && isValidTransaction(request.resource.data)
+          && areImmutableFieldsUnchanged(['addedByUid', 'addedByName', 'addedByRole', 'createdAt']);
+      }
+
+      match /debts/{debtId} {
+        allow get, list, delete: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidDebt(request.resource.data)
+          && request.resource.data.addedByUid == request.auth.uid;
+        allow update: if isBookMember(bookId)
+          && isValidDebt(request.resource.data)
+          && areImmutableFieldsUnchanged(['addedByUid', 'addedByName', 'addedByRole', 'createdAt']);
+      }
+
+      match /savings/{goalId} {
+        allow get, list, delete: if isBookMember(bookId);
+        allow create: if isBookMember(bookId)
+          && isValidSavingsGoal(request.resource.data)
+          && request.resource.data.addedByUid == request.auth.uid;
+        allow update: if isBookMember(bookId)
+          && isValidSavingsGoal(request.resource.data)
+          && areImmutableFieldsUnchanged(['addedByUid', 'addedByName', 'addedByRole', 'createdAt']);
+      }
+    }
+  }
+}
